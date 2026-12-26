@@ -54,6 +54,13 @@ Latency is green under 50 ms, yellow under 150 ms, orange above that.
 
 ## Build
 
+`make` on Linux, `mingw32-make` on Windows. Or by hand:
+
+**Linux:**
+```
+gcc cidr.c -o cidr -O2 -s -pthread
+```
+
 **MinGW:**
 ```
 windres cidr.rc -O coff -o cidr.res
@@ -71,6 +78,8 @@ cl /O2 cidr.c cidr.res /Fe:cidr.exe
 cmake -B build
 cmake --build build --config Release
 ```
+
+Some Linux distros don't let normal users ping. If `cidr` can't open an ICMP socket, run it with `sudo` or allow it once with `sudo setcap cap_net_raw+ep cidr`. TCP mode (`-p`) never needs it.
 
 Only monitor networks you own or are allowed to test.
 
