@@ -53,7 +53,7 @@ typedef int  LONG;
 #pragma comment(lib, "iphlpapi.lib")
 #endif
 
-#define CIDR_VERSION  "2.0"
+#define CIDR_VERSION  "2.1"
 #define CIDR_AUTHOR   "@wljt"
 #define MAX_HOSTS     4096
 #define MAX_WORKERS   256
@@ -324,7 +324,7 @@ static int probe_icmp(HANDLE icmp, uint32_t addr, int *ms)
                      NULL, reply, sizeof reply, (DWORD)g_timeout) == 0)
         return 0;
 
-
+    /* host unreachable replies still count, so check the status */
     if (r->Status != IP_SUCCESS)
         return 0;
 
@@ -336,7 +336,7 @@ static int g_raw;
 
 static int IcmpCreateFile(void)
 {
-
+    /* works without root when net.ipv4.ping_group_range allows it */
     int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP);
 
     if (s < 0) {
@@ -344,7 +344,7 @@ static int IcmpCreateFile(void)
         s = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
     }
     if (s >= 0 && g_raw) {
-
+        /* raw sockets get everyone's replies and overflow on big ranges, so only let our id in */
         struct sock_filter code[] = {
             BPF_STMT(BPF_LDX | BPF_B | BPF_MSH, 0),
             BPF_STMT(BPF_LD | BPF_H | BPF_IND, 4),
@@ -369,7 +369,9 @@ static uint16_t checksum(const void *data, size_t len)
     return (uint16_t)~(sum + (sum >> 16));
 }
 
-
+/* VirtualBox's NAT answers every waiting ping with whichever reply comes in first,
+   so go by the address in the payload. an empty reply leaves our payload in place,
+   which is what the sequence number is for */
 static int read_reply(int icmp)
 {
     struct sockaddr_in from;
@@ -431,7 +433,7 @@ static int probe_icmp(int icmp, uint32_t addr, int *ms)
             return 0;
         ask = 0;
         if (poll(&pfd, 1, (int)left + 1) > 0 && read_reply(icmp) && g_mixed && h->seen < start) {
-
+            /* spread the retries out or they all get the same reply again */
             Sleep(rand() % 100);
             ask = 1;
         }
@@ -486,7 +488,7 @@ static int probe_tcp(uint32_t addr, int *ms)
     t1 = now_ms();
 
     if (up) {
-
+        /* reset on close so a big range doesn't pile up TIME_WAIT sockets */
         struct linger lg = { 1, 0 };
         setsockopt(s, SOL_SOCKET, SO_LINGER, (const char *)&lg, sizeof lg);
         *ms = (int)(t1 - t0);
@@ -792,7 +794,7 @@ static int quit_pressed(void)
     if (poll(&pfd, 1, 0) <= 0)
         return 0;
     n = (int)read(STDIN_FILENO, buf, sizeof buf);
-
+    /* arrow keys start with ESC too but come with more bytes */
     return n > 0 && (buf[0] == 'q' || buf[0] == 'Q' || (buf[0] == 27 && n == 1));
 #endif
 }

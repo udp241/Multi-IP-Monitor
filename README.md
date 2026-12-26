@@ -1,11 +1,6 @@
-<img src="res/cidr-256.png" width="116" alt="Multi-IP Monitor" />
-
 # Multi-IP Monitor
 
-**Live ping / TCP monitor for a whole IP range, right in the console.**
-Give it a subnet and watch every host go up and down in real time.
-
-[**Download**](https://github.com/udp241/Multi-IP-Monitor/releases/latest) · [Discord](https://discord.gg/icmp) · [Telegram](https://t.me/ncahq)
+Live ICMP ping and TCP port monitor for an IP range in the Windows and Linux console. Give it a subnet or range and watch hosts go up and down in real time.
 
 ## Usage
 
@@ -15,13 +10,13 @@ cidr [range] [-p port] [-i seconds] [-t ms] [-a]
 
 | Option | Description | Default |
 |---|---|---|
-| `range` | `192.168.1.0/24`, `10.0.0.1-10.0.0.50`, `10.0.0.1-50` or a single IP | asks for one |
+| `range` | `192.168.1.0/24`, `10.0.0.1-10.0.0.50`, `10.0.0.1-50`, or a single IP | asks for one |
 | `-p <port>` | TCP connect check on this port instead of ICMP ping | ping |
-| `-i <sec>` | Seconds between checks of each host | `4` |
+| `-i <sec>` | Seconds between checks per host | `4` |
 | `-t <ms>` | Timeout per check | `1000` |
 | `-a` | Only show hosts that are up | off |
 
-Run it with no arguments and it asks for the range and port, same as the old version. Press **ESC** or **q** to stop.
+Run it with no arguments and it prompts for the range and port. Press ESC or `q` to quit.
 
 ```
 cidr 192.168.1.0/24
@@ -30,7 +25,7 @@ cidr 10.0.0.1-50 -a -i 2
 ```
 
 ```
-  [*] Rhino's Multi-IP Monitor v2.0 [*]
+  [*] Rhino's Multi-IP Monitor v2.1 [*]
   192.168.1.0/24  |  254 hosts  |  ICMP ping  |  every 4s  |  ESC to quit
   Online: 6   Offline: 248   00:01:12
 
@@ -40,51 +35,46 @@ cidr 10.0.0.1-50 -a -i 2
   ...
 ```
 
-Latency is green under 50 ms, yellow under 150 ms, orange above that.
+Latency shows green under 50 ms, yellow under 150 ms, orange above that.
 
-## What's new in 2.0
+## Notes
 
-- One tool, two modes. ICMP ping by default, or `-p <port>` for a TCP check (this replaces the separate TCP monitor).
-- No flicker. The grid redraws in place on its own screen. Your console comes back as it was when you quit.
-- Worker pool. It used to spawn a thread per IP. Now up to 256 workers share the range, so a full /20 (4094 hosts) is fine.
-- Accurate status. A router replying "host unreachable" used to count as online. Ping times now come from the ICMP reply itself instead of the coarse system tick.
-- ESC only works in this window. It used to read the key globally, so pressing ESC in any other app closed the monitor.
-- Ranges fixed. `/31` and `/32` work, and so do dash ranges and single IPs. Bad input asks again instead of exiting.
-- Fits the window. Columns follow the window width. When there are too many hosts to show, it tells you how many are hidden. `-a` shows just the live ones.
+v2.0 combined ICMP and TCP into one binary (`-p <port>` for TCP), switched to an in-place alternate screen buffer so it doesn't flicker, and replaced thread-per-IP with a 256-worker pool so a full /20 (4094 hosts) works fine.
+
+ICMP status ignores "host unreachable" replies from routers and reads RTT directly from the reply. ESC is read from the console window only, `/31` and `/32` work, and columns resize to fit the terminal width.
 
 ## Build
 
 `make` on Linux, `mingw32-make` on Windows. Or by hand:
 
-**Linux:**
+Linux:
 ```
 gcc cidr.c -o cidr -O2 -s -pthread
 ```
 
-**MinGW:**
+MinGW:
 ```
 windres cidr.rc -O coff -o cidr.res
 gcc cidr.c cidr.res -o cidr.exe -O2 -s -static -liphlpapi -lws2_32
 ```
 
-**Visual Studio** (from the *x64 Native Tools Command Prompt*):
+Visual Studio (x64 Native Tools Command Prompt):
 ```
 rc cidr.rc
 cl /O2 cidr.c cidr.res /Fe:cidr.exe
 ```
 
-**CMake:**
+CMake:
 ```
 cmake -B build
 cmake --build build --config Release
 ```
 
-Some Linux distros don't let normal users ping. If `cidr` can't open an ICMP socket, run it with `sudo` or allow it once with `sudo setcap cap_net_raw+ep cidr`. TCP mode (`-p`) never needs it.
+If Linux won't let a normal user open an ICMP socket, run it with `sudo` or grant it once with `sudo setcap cap_net_raw+ep cidr`. TCP mode (`-p`) never needs it.
 
-In a VirtualBox VM, use a bridged adapter for big ranges. Its NAT mode is slow with pings and mixes up the replies.
+In a VirtualBox VM, use a bridged adapter for large ranges since NAT mode is slow with pings and mixes up replies.
 
 Only monitor networks you own or are allowed to test.
 
-Part of the **Rhino** tool family
-
-[discord.gg/icmp](https://discord.gg/icmp) · [t.me/ncahq](https://t.me/ncahq) · Discord: **@wljt**
+Discord: https://discord.gg/icmp
+Telegram: https://t.me/ncahq
