@@ -275,6 +275,7 @@ typedef struct {
     uint32_t      addr;
     volatile LONG up;
     volatile LONG ms;
+    volatile double seen;
 } Host;
 
 static Host *g_hosts;
@@ -288,6 +289,7 @@ static char  g_range[64];
 
 static volatile LONG g_running = 1;
 static volatile LONG g_dirty = 1;
+static volatile LONG g_mixed;
 #ifdef _WIN32
 static HANDLE         g_out;
 #else
@@ -367,17 +369,46 @@ static uint16_t checksum(const void *data, size_t len)
     return (uint16_t)~(sum + (sum >> 16));
 }
 
+
+static int read_reply(int icmp)
+{
+    struct sockaddr_in from;
+    socklen_t len = sizeof from;
+    unsigned char buf[128];
+    struct {
+        struct icmphdr hdr;
+        uint32_t addr;
+    } r;
+    uint32_t who;
+    int n, off;
+
+    n = (int)recvfrom(icmp, buf, sizeof buf, MSG_DONTWAIT, (struct sockaddr *)&from, &len);
+    if (n <= 0)
+        return 0;
+    off = g_raw ? (buf[0] & 15) * 4 : 0;
+    if (n < off + (int)sizeof r || buf[off] != ICMP_ECHOREPLY)
+        return 1;
+
+    memcpy(&r, buf + off, sizeof r);
+    who = ntohl(r.addr);
+    if (r.addr != from.sin_addr.s_addr || r.hdr.un.echo.sequence != (uint16_t)~who)
+        g_mixed = 1;
+    if (r.hdr.un.echo.sequence == (uint16_t)~who && who - g_hosts->addr < (uint32_t)g_count)
+        g_hosts[who - g_hosts->addr].seen = now_ms();
+    return 1;
+}
+
 static int probe_icmp(int icmp, uint32_t addr, int *ms)
 {
-    static uint16_t seq;
     struct {
         struct icmphdr hdr;
         char data[32];
     } pkt;
-    struct sockaddr_in sa, from;
+    Host *h = &g_hosts[addr - g_hosts->addr];
+    struct sockaddr_in sa;
     struct pollfd pfd = { icmp, POLLIN, 0 };
-    unsigned char buf[128];
     double start, left;
+    int ask = 1;
 
     memset(&sa, 0, sizeof sa);
     sa.sin_family = AF_INET;
@@ -386,34 +417,30 @@ static int probe_icmp(int icmp, uint32_t addr, int *ms)
     memset(&pkt, 0, sizeof pkt);
     pkt.hdr.type = ICMP_ECHO;
     pkt.hdr.un.echo.id = htons((uint16_t)(getpid() + icmp));
-    pkt.hdr.un.echo.sequence = htons(__atomic_add_fetch(&seq, 1, __ATOMIC_RELAXED));
+    pkt.hdr.un.echo.sequence = (uint16_t)~addr;
     memcpy(pkt.data, "abcdefghijklmnopqrstuvwabcdefghi", sizeof pkt.data);
+    memcpy(pkt.data, &sa.sin_addr, 4);
     pkt.hdr.checksum = checksum(&pkt, sizeof pkt);
 
-
-    while (recv(icmp, buf, sizeof buf, MSG_DONTWAIT) > 0)
+    while (read_reply(icmp))
         ;
 
     start = now_ms();
-    if (sendto(icmp, &pkt, sizeof pkt, 0, (struct sockaddr *)&sa, sizeof sa) < 0)
-        return 0;
+    while (h->seen < start && (left = g_timeout - (now_ms() - start)) > 0) {
+        if (ask && sendto(icmp, &pkt, sizeof pkt, 0, (struct sockaddr *)&sa, sizeof sa) < 0)
+            return 0;
+        ask = 0;
+        if (poll(&pfd, 1, (int)left + 1) > 0 && read_reply(icmp) && g_mixed && h->seen < start) {
 
-    while ((left = g_timeout - (now_ms() - start)) > 0) {
-        socklen_t len = sizeof from;
-        int type;
-
-        if (poll(&pfd, 1, (int)left + 1) <= 0)
-            continue;
-        if (recvfrom(icmp, buf, sizeof buf, MSG_DONTWAIT, (struct sockaddr *)&from, &len) <= 0)
-            continue;
-        type = buf[g_raw ? (buf[0] & 15) * 4 : 0];
-
-        if (type == ICMP_ECHOREPLY && from.sin_addr.s_addr == sa.sin_addr.s_addr) {
-            *ms = (int)(now_ms() - start);
-            return 1;
+            Sleep(rand() % 100);
+            ask = 1;
         }
     }
-    return 0;
+
+    if (h->seen < start)
+        return 0;
+    *ms = (int)(h->seen - start);
+    return 1;
 }
 #endif
 
@@ -644,6 +671,8 @@ static void render(double started)
     bprintf(&f, "  " GREEN "%s: %d" RESET "   " RED "%s: %d" RESET "   " GRAY "%02u:%02u:%02u" RESET "\x1b[K\r\n",
             g_port ? "Open" : "Online", up, g_port ? "Closed" : "Offline", g_count - up,
             secs / 3600, (secs / 60) % 60, secs % 60);
+    if (g_mixed)
+        bprintf(&f, "  " ORANGE "VirtualBox NAT mixes up pings, use a bridged adapter or -p for big ranges" RESET);
     bput(&f, "\x1b[K\r\n", 5);
 
     per_row = (cols - 2) / ENTRY_W;

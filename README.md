@@ -81,6 +81,8 @@ cmake --build build --config Release
 
 Some Linux distros don't let normal users ping. If `cidr` can't open an ICMP socket, run it with `sudo` or allow it once with `sudo setcap cap_net_raw+ep cidr`. TCP mode (`-p`) never needs it.
 
+In a VirtualBox VM, use a bridged adapter for big ranges. Its NAT mode is slow with pings and mixes up the replies.
+
 Only monitor networks you own or are allowed to test.
 
 Part of the **Rhino** tool family
